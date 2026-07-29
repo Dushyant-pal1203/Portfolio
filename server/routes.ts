@@ -3,6 +3,7 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { insertContactSchema } from "@shared/schema";
 import { fromZodError } from "zod-validation-error";
+import { sendContactEmail } from "./email";
 
 export async function registerRoutes(
   httpServer: Server,
@@ -13,7 +14,21 @@ export async function registerRoutes(
     try {
       const validatedData = insertContactSchema.parse(req.body);
       const contact = await storage.createContact(validatedData);
-      res.status(201).json(contact);
+
+      try {
+        await sendContactEmail({
+          name: validatedData.name,
+          email: validatedData.email,
+          message: validatedData.message,
+        });
+        res.status(201).json(contact);
+      } catch (emailError) {
+        console.error("Error sending contact email:", emailError);
+        res.status(500).json({
+          error: "Message was saved, but email delivery failed. Configure SMTP settings to receive messages.",
+        });
+        return;
+      }
     } catch (error: any) {
       if (error.name === "ZodError") {
         const validationError = fromZodError(error);
